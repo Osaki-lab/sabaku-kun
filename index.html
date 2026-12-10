@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>さばくん</title>
+<meta name="description" content="依頼メールを貼るだけで「回答が要る／周知だけ／対応不要」と締切を見分けて、スプレッドシートに貼れる1行を作るアプリ。データはこの端末の中だけ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f7fa; --card:#ffffff; --ink:#22303b; --sub:#66737f; --line:#dbe3ea; --soft:#eaf1f6;
+  --saba:#3f7fa6; --must:#ff6b57; --info:#3d8bfd; --none:#9aa5b0; --ok:#2fae74; --warn:#ffb020;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --bg:#151b21; --card:#1f272f; --ink:#ecf1f5; --sub:#9eaab6; --line:#313c47; --soft:#28323c; }
+}
+:root[data-theme="dark"]{ --bg:#151b21; --card:#1f272f; --ink:#ecf1f5; --sub:#9eaab6; --line:#313c47; --soft:#28323c; }
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Zen Maru Gothic",system-ui,sans-serif;line-height:1.6}
+main{max-width:820px;margin:0 auto;padding:16px 16px 40px}
+h1{font-size:1.4rem;margin:0;font-weight:900}
+h1 small{display:block;font-size:.75rem;color:var(--sub);font-weight:500}
+h2{font-size:1rem;margin:0 0 8px}
+button{font:inherit;cursor:pointer;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 13px}
+button.main{background:var(--saba);border-color:var(--saba);color:#fff;font-weight:700}
+button.small{padding:3px 9px;font-size:.82rem;border-radius:9px}
+button:disabled{opacity:.5;cursor:default}
+textarea,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+textarea{width:100%;min-height:190px;resize:vertical;line-height:1.55}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+.muted{color:var(--sub);font-size:.85rem}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hero{display:flex;gap:12px;align-items:center;margin:4px 0 14px}
+#kun{width:120px;height:80px;flex:none}
+.bubble{position:relative;background:var(--soft);border-radius:16px;padding:10px 14px;font-weight:700;flex:1}
+.bubble::before{content:"";position:absolute;left:-8px;top:50%;margin-top:-8px;border:8px solid transparent;border-right-color:var(--soft);border-left:0}
+.swim{animation:swim .7s}
+@keyframes swim{30%{transform:translateX(8px) rotate(-4deg)}70%{transform:translateX(-4px) rotate(3deg)}}
+
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.summary div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;text-align:center}
+.summary b{display:block;font-size:1.5rem;line-height:1.2}
+.summary .m b{color:var(--must)} .summary .i b{color:var(--info)} .summary .n b{color:var(--none)}
+
+.mail{border-left:6px solid var(--line)}
+.mail.must{border-left-color:var(--must)} .mail.info{border-left-color:var(--info)} .mail.none{border-left-color:var(--none)}
+.mail.done{opacity:.6}
+.mail-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.subj{font-weight:700;font-size:1.02rem;word-break:break-all}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.badge{font-size:.8rem;font-weight:700;border-radius:999px;padding:1px 10px;background:var(--soft)}
+.badge.late{background:var(--must);color:#fff}
+.badge.soon{background:var(--warn);color:#22303b}
+.badge.done{background:var(--ok);color:#fff}
+.why{font-size:.8rem;color:var(--sub)}
+.tsv{font-family:ui-monospace,Menlo,monospace;font-size:.78rem;background:var(--soft);border-radius:8px;padding:4px 8px;overflow-x:auto;white-space:pre;margin-top:6px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+details summary{cursor:pointer;font-weight:700}
+footer{text-align:center;color:var(--sub);font-size:.8rem;margin-top:24px}
+@media (max-width:520px){ #kun{width:90px;height:60px} .summary b{font-size:1.25rem} }
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <svg id="kun" viewBox="0 0 150 100" aria-hidden="true">
+      <path d="M118 50 L146 28 L140 50 L146 72 Z" fill="#2f6a8f"/>
+      <ellipse cx="68" cy="50" rx="58" ry="32" fill="#4f93bd"/>
+      <path d="M22 40 Q68 6 118 40" fill="#2f6a8f"/>
+      <path d="M40 30 q6 8 12 0 q6 8 12 0 q6 8 12 0 q6 8 12 0" stroke="#1f4d6b" stroke-width="3" fill="none"/>
+      <ellipse cx="66" cy="62" rx="44" ry="16" fill="#e9f3f9"/>
+      <circle cx="32" cy="46" r="9" fill="#fff"/><circle cx="30" cy="46" r="4.5" fill="#22303b"/><circle cx="28.5" cy="44.5" r="1.5" fill="#fff"/>
+      <path id="mouth" d="M14 58 Q20 64 26 58" stroke="#22303b" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <ellipse cx="44" cy="60" rx="6" ry="3.5" fill="#ff9aa8" opacity=".7"/>
+      <path d="M70 58 Q80 74 92 62" fill="#3f7fa6"/>
+      <rect x="40" y="14" width="40" height="9" rx="4" fill="#fff" transform="rotate(-8 60 18)"/>
+      <text x="60" y="22" font-size="7" text-anchor="middle" fill="#3f7fa6" font-weight="900" transform="rotate(-8 60 18)">さばく</text>
+    </svg>
+    <div>
+      <h1>さばくん<small>依頼メール、まとめてさばきます</small></h1>
+    </div>
+  </div>
+  <div class="bubble" id="say" style="margin-bottom:14px">メールの本文を下に貼ってね。何通いっしょでも大丈夫！</div>
+
+  <section class="card">
+    <h2>① メールを貼る</h2>
+    <p class="muted" style="margin:0 0 8px">件名・差出人・本文をそのまま貼ります。複数のときは「件名：」の行か「---」の行で区切ってね。</p>
+    <textarea id="src" placeholder="件名：【対応依頼】○○について&#10;差出人：○○係&#10;&#10;本文……12月15日(火)までにご回答ください。&#10;---&#10;件名：……"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="main" id="go">さばく！</button>
+      <button id="sample">見本のメール7通</button>
+      <button id="clear">消す</button>
+    </div>
+  </section>
+
+  <section id="out" hidden>
+    <div class="summary">
+      <div class="m"><b id="cm">0</b>回答が要る</div>
+      <div class="i"><b id="ci">0</b>周知だけ</div>
+      <div class="n"><b id="cn">0</b>対応不要</div>
+    </div>
+    <div class="card">
+      <h2>② スプレッドシートに貼る</h2>
+      <p class="muted" style="margin:0 0 8px">列は「件名・区分・締切・対応日・差出人」。A列のセルを選んで貼り付けると、1通1行で入ります。</p>
+      <div class="row">
+        <button class="main" id="copyAll">全部コピー</button>
+        <button id="copyMust">回答が要るものだけ</button>
+        <label class="muted"><input type="checkbox" id="withHead"> 見出し行をつける</label>
+      </div>
+    </div>
+    <div class="row" style="margin:0 0 8px">
+      <span class="muted">ならび順：</span>
+      <select id="sort"><option value="due">締切が近い順</option><option value="cat">区分ごと</option><option value="in">貼った順</option></select>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <details class="card">
+    <summary>さばくんの見分け方</summary>
+    <ul class="muted">
+      <li><b>回答が要る</b>：「回答・提出・入力・記入・報告・返信・申込・アンケート」などの言葉があるとき</li>
+      <li><b>周知だけ</b>：「お知らせ・周知・共有・ご案内・ご承知おき」などが中心のとき</li>
+      <li><b>対応不要</b>：「返信不要・対応不要・配信専用・自動送信」などがあるとき</li>
+      <li><b>締切</b>：「まで・締切・〆切・必着・期限」の近くにある日付。「本日中」「明日まで」「今週中」も読みます</li>
+      <li>決め手になった言葉はカードの下に出ます。ちがっていたら区分を選び直してね</li>
+      <li>貼ったメールはこの端末のブラウザの中だけに残ります（どこにも送りません）</li>
+    </ul>
+  </details>
+
+  <footer>© 2026 理科室にいるけど</footer>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const CATS = {must:"回答が要る", info:"周知だけ", none:"対応不要"};
+const WD = "日月火水木金土";
+let mails = [];
+const KEY = "sabakun-v1";
+
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify({src:$("#src").value, mails})); }catch(e){} }
+function load(){
+  try{
+    const d = JSON.parse(localStorage.getItem(KEY)||"null");
+    if(d){ $("#src").value = d.src||""; mails = (d.mails||[]).map(m=>({...m, due:m.due?new Date(m.due):null})); if(mails.length) render(); }
+  }catch(e){}
+}
+
+function today0(){ const d=new Date(); d.setHours(0,0,0,0); return d; }
+function fmt(d){ return d ? `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})` : ""; }
+function md(d){ return `${d.getMonth()+1}月${d.getDate()}日(${WD[d.getDay()]})`; }
+function addDays(n){ const d=today0(); d.setDate(d.getDate()+n); return d; }
+
+// 全角数字を半角に
+function norm(t){ return t.replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/／/g,"/").replace(/：/g,":"); }
+
+function split(text){
+  const lines = text.replace(/\r/g,"").split("\n");
+  const chunks=[]; let cur=[]; let hasSubj=false;
+  const push=()=>{ if(cur.join("").trim()) chunks.push(cur.join("\n")); cur=[]; hasSubj=false; };
+  for(const l of lines){
+    if(/^\s*[-ー─―=＝]{3,}\s*$/.test(l)){ push(); continue; }
+    if(/^\s*(件名|Subject)\s*[:：]/i.test(l)){ if(hasSubj) push(); hasSubj=true; }
+    cur.push(l);
+  }
+  push();
+  return chunks;
+}
+
+function guessYear(m, d){
+  const t=today0(); let y=t.getFullYear();
+  const c=new Date(y, m-1, d);
+  if((t - c) > 1000*60*60*24*90) y++;          // 3か月以上前なら来年
+  return new Date(y, m-1, d);
+}
+
+function findDue(text){
+  const t = norm(text);
+  if(/本日中|今日中|本日まで|今日まで/.test(t)) return {date:today0(), word:"本日中"};
+  if(/明日中|明日まで/.test(t)) return {date:addDays(1), word:"明日まで"};
+  const re = /(?:(\d{4})\s*[年\/.])?\s*(\d{1,2})\s*(?:月|\/)\s*(\d{1,2})\s*日?\s*(?:[（(][^）)]{1,4}[）)])?/g;
+  let m, best=null;
+  while((m = re.exec(t))){
+    const mo=+m[2], da=+m[3]; if(mo<1||mo>12||da<1||da>31) continue;
+    const after = t.slice(m.index+m[0].length, m.index+m[0].length+14);
+    const before = t.slice(Math.max(0,m.index-10), m.index);
+    let score=0;
+    if(/^\s*[0-9:：時分〜~\s]*(まで|迄|締|〆|必着|期限|が期限|厳守)/.test(after)) score+=3;
+    if(/(締切|締め切り|〆切|期限|提出日|回答期限|しめきり)\s*[:は：]?\s*$/.test(before)) score+=3;
+    if(score===0) continue;
+    const date = m[1] ? new Date(+m[1], mo-1, da) : guessYear(mo, da);
+    if(!best || score>best.score || (score===best.score && date<best.date)) best={date, score, word:m[0].trim()};
+  }
+  if(best) return {date:best.date, word:best.word};
+  if(/今週中|今週末まで/.test(t)){ const d=today0(); d.setDate(d.getDate()+((5-d.getDay()+7)%7)); return {date:d, word:"今週中"}; }
+  return null;
+}
+
+const WORDS = {
+  none:["返信不要","返信は不要","対応不要","対応は不要","ご返信には及びません","配信専用","送信専用","自動送信","自動配信","配信停止"],
+  must:["ご回答","回答","ご提出","提出","ご入力","入力","ご記入","記入","ご報告","報告","ご返信","返信","申込","申し込","出欠","アンケート","アップロード","登録","ご確認のうえ","ご確認の上","ご署名","押印"],
+  info:["お知らせ","周知","共有","ご案内","ご承知","お含みおき","ご一読","参考","掲載しました","配信しました","ご連絡まで","ご報告まで"]
+};
+function classify(text){
+  const t = text;
+  const hit = k => WORDS[k].filter(w=>t.includes(w));
+  const n=hit("none"), mu=hit("must").filter(w=>!n.some(x=>x.includes(w))), i=hit("info");
+  // 「ご報告まで」「ご連絡まで」は周知扱い
+  const mu2 = mu.filter(w=>!(w.includes("報告") && t.includes(w+"まで")));
+  let cat, why;
+  if(n.length && mu2.length<=1){ cat="none"; why=n; }
+  else if(mu2.length){ cat="must"; why=mu2; }
+  else if(i.length){ cat="info"; why=i; }
+  else { cat="info"; why=[]; }
+  const uniq=[...new Set(why)].filter((w,_,a)=>!a.some(x=>x!==w && x.includes(w))).slice(0,4);
+  const caution = /該当(する|の)?(方|者|学年|クラス)のみ|該当があれば|該当する場合/.test(t);
+  return {cat, why:uniq, caution};
+}
+
+function parse(chunk, idx){
+  const lines = chunk.split("\n");
+  let subj="", from="";
+  for(const l of lines){
+    const s = l.match(/^\s*(?:件名|Subject)\s*[:：]\s*(.+)/i); if(s && !subj) subj=s[1].trim();
+    const f = l.match(/^\s*(?:差出人|送信者|From)\s*[:：]\s*(.+)/i); if(f && !from) from=f[1].trim();
+  }
+  if(!subj){ subj = (lines.find(l=>l.trim())||"(件名なし)").trim().slice(0,40); }
+  const body = lines.filter(l=>!/^\s*(件名|Subject|差出人|送信者|From|宛先|To|日時|Date)\s*[:：]/i.test(l)).join("\n");
+  const c = classify(subj+"\n"+body);
+  const due = findDue(body) || findDue(subj);
+  return {id:idx, subj:subj.replace(/\t/g," "), from:from.replace(/\t/g," "), cat:c.cat, why:c.why, caution:c.caution,
+          due: due?due.date:null, dueWord: due?due.word:"", doneOn:""};
+}
+
+function tsvLine(m){ return [m.subj, CATS[m.cat], m.due?fmt(m.due):(m.cat==="must"?"記載なし":""), m.doneOn, m.from].join("\t"); }
+
+function dueBadge(m){
+  if(m.doneOn) return `<span class="badge done">対応済 ${m.doneOn}</span>`;
+  if(!m.due) return m.cat==="must" ? `<span class="badge">締切の記載なし</span>` : "";
+  const days = Math.round((m.due - today0())/86400000);
+  if(days<0) return `<span class="badge late">締切 ${md(m.due)}・${-days}日すぎ</span>`;
+  if(days===0) return `<span class="badge late">締切 きょう</span>`;
+  if(days<=2) return `<span class="badge soon">締切 ${md(m.due)}・あと${days}日</span>`;
+  return `<span class="badge">締切 ${md(m.due)}・あと${days}日</span>`;
+}
+
+function esc(s){ return s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function sorted(){
+  const order={must:0,info:1,none:2};
+  const a=[...mails]; const mode=$("#sort").value;
+  if(mode==="due") a.sort((x,y)=>(!!x.doneOn-!!y.doneOn)||(order[x.cat]===2)-(order[y.cat]===2)||((x.due?x.due:Infinity)-(y.due?y.due:Infinity))||x.id-y.id);
+  if(mode==="cat") a.sort((x,y)=>order[x.cat]-order[y.cat]||x.id-y.id);
+  if(mode==="in") a.sort((x,y)=>x.id-y.id);
+  return a;
+}
+
+function render(){
+  $("#out").hidden = !mails.length;
+  $("#cm").textContent = mails.filter(m=>m.cat==="must").length;
+  $("#ci").textContent = mails.filter(m=>m.cat==="info").length;
+  $("#cn").textContent = mails.filter(m=>m.cat==="none").length;
+  $("#list").innerHTML = sorted().map(m=>`
+    <div class="card mail ${m.cat} ${m.doneOn?"done":""}" data-id="${m.id}">
+      <div class="mail-head">
+        <div class="subj">${esc(m.subj)}</div>
+        <select class="cat" aria-label="区分">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k===m.cat?"selected":""}>${v}</option>`).join("")}</select>
+      </div>
+      <div class="badges">
+        ${m.from?`<span class="badge">${esc(m.from)}</span>`:""}
+        ${dueBadge(m)}
+        ${m.caution?`<span class="badge soon">該当者だけかも</span>`:""}
+      </div>
+      <div class="why">${m.why.length?`決め手：「${m.why.map(esc).join("」「")}」`:"決め手の言葉なし（念のため読んでね）"}${m.dueWord?`／締切の手がかり：「${esc(m.dueWord)}」`:""}</div>
+      <div class="tsv">${esc(tsvLine(m)).replace(/\t/g,"  │  ")}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="small copy1">この1行をコピー</button>
+        <button class="small done1">${m.doneOn?"対応済を取り消す":"対応した（きょうの日付を入れる）"}</button>
+      </div>
+    </div>`).join("");
+  save();
+}
+
+function say(msg){ $("#say").textContent = msg; const k=$("#kun"); k.classList.remove("swim"); void k.offsetWidth; k.classList.add("swim"); }
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),1400); }
+async function copy(text, msg){
+  try{ await navigator.clipboard.writeText(text); toast(msg); }
+  catch(e){ const ta=document.createElement("textarea"); ta.value=text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast(msg); }
+}
+
+$("#go").onclick = ()=>{
+  const chunks = split($("#src").value);
+  if(!chunks.length){ say("まだ何も貼られてないよ〜"); return; }
+  mails = chunks.map(parse);
+  render();
+  const mu = mails.filter(m=>m.cat==="must");
+  const near = mu.filter(m=>m.due && (m.due-today0())/86400000<=2).length;
+  say(`${mails.length}通さばいたよ！ 回答が要るのは${mu.length}通${near?`、うち${near}通は締切が近いよ！`:"。"}`);
+  $("#out").scrollIntoView({behavior:"smooth"});
+};
+$("#clear").onclick = ()=>{ $("#src").value=""; mails=[]; render(); say("まっさらにしたよ。"); };
+$("#sort").onchange = render;
+$("#src").addEventListener("input", save);
+$("#list").addEventListener("click", e=>{
+  const card=e.target.closest(".mail"); if(!card) return;
+  const m=mails.find(x=>x.id==card.dataset.id);
+  if(e.target.classList.contains("copy1")) copy(tsvLine(m), "1行コピーしたよ");
+  if(e.target.classList.contains("done1")){ m.doneOn = m.doneOn ? "" : fmt(today0()); render(); if(m.doneOn) say("おつかれさま！ 対応日を入れたよ。"); }
+});
+$("#list").addEventListener("change", e=>{
+  if(!e.target.classList.contains("cat")) return;
+  const m=mails.find(x=>x.id==e.target.closest(".mail").dataset.id);
+  m.cat=e.target.value; render(); say(`「${CATS[m.cat]}」に直したよ。`);
+});
+function rows(list){ const body=list.map(tsvLine); if($("#withHead").checked) body.unshift(["件名","区分","締切","対応日","差出人"].join("\t")); return body.join("\n"); }
+$("#copyAll").onclick = ()=>copy(rows(sorted()), `${mails.length}行コピーしたよ`);
+$("#copyMust").onclick = ()=>{ const l=sorted().filter(m=>m.cat==="must"); copy(rows(l), `${l.length}行コピーしたよ`); };
+
+$("#sample").onclick = ()=>{
+  const d = n => md(addDays(n));
+  $("#src").value =
+`件名：【対応依頼】年末大掃除の分担の確認
+差出人：教務ヘルプ係
+先生方
+年末大掃除の分担表を共有フォルダに置きました。
+担当場所をご確認のうえ、${d(3)}までにスプレッドシートの「確認」欄に入力をお願いします。
+---
+件名：【周知】冬休み中の校舎の開け閉めについて
+差出人：総務ヘルプ係
+冬休み中の校舎の開け閉めの時間をお知らせします。
+くわしくは掲示板をご確認ください。ご承知おきください。
+---
+件名：【対応依頼】3学期の行事予定（修正案）
+差出人：教務ヘルプ係
+3学期の行事予定の修正案を作りました。
+修正があれば ${d(8)} 締切でご回答ください。なければ返信は不要です。
+---
+件名：【配信専用】研修動画アーカイブ公開のお知らせ
+差出人：研修ポータル
+先日の校内研修の動画を掲載しました。
+このメールは配信専用です。返信不要です。
+---
+件名：【対応依頼】教室の備品破損の報告
+差出人：施設ヘルプ係
+破損している備品があれば、本日中にフォームからご報告ください。
+該当がない場合は対応不要です。
+---
+件名：【周知】職員駐車場の除雪について
+差出人：総務ヘルプ係
+大雪の日は朝7時から除雪を行います。参考までに共有します。
+---
+件名：【対応依頼】個人面談の日程アンケート
+差出人：学年ヘルプ係
+個人面談の希望日アンケートにご回答ください。
+${d(2)}必着でお願いします。終わったらスプレッドシートに入力してください。`;
+  save();
+  say("見本を貼ったよ（ぜんぶ架空のメール）。「さばく！」を押してね。");
+};
+
+load();
+</script>
+</body>
+</html>
