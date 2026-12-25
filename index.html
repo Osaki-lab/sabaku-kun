@@ -252,7 +252,8 @@ function parse(chunk, idx){
           due: due?due.date:null, dueWord: due?due.word:"", doneOn:""};
 }
 
-function tsvLine(m){ return [m.subj, CATS[m.cat], m.due?fmt(m.due):(m.cat==="must"?"記載なし":""), m.doneOn, m.from].join("\t"); }
+// 「=」などで始まる文字は、表に貼ると計算式になることがあるので、先頭に ' を付ける
+function tsvLine(m){ return [m.subj, CATS[m.cat], m.due?fmt(m.due):(m.cat==="must"?"記載なし":""), m.doneOn, m.from].map(c=>/^[=+\-@]/.test(c)?"'"+c:c).join("\t"); }
 
 function dueBadge(m){
   if(m.doneOn) return `<span class="badge done">対応済 ${m.doneOn}</span>`;
