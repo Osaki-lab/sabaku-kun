@@ -188,13 +188,28 @@ function findDue(text){
     const after = t.slice(m.index+m[0].length, m.index+m[0].length+14);
     const before = t.slice(Math.max(0,m.index-10), m.index);
     let score=0;
-    if(/^\s*[0-9:：時分〜~\s]*(まで|迄|締|〆|必着|期限|が期限|厳守)/.test(after)) score+=3;
+    if(/^\s*の?\s*(?:午前|午後|正午|朝|夕方)?[0-9:：時分半〜~\s]*(?:頃|ごろ)?(まで|迄|締|〆|必着|期限|が期限|厳守)/.test(after)) score+=3;
     if(/(締切|締め切り|〆切|期限|提出日|回答期限|しめきり)\s*[:は：]?\s*$/.test(before)) score+=3;
     if(score===0) continue;
     const date = m[1] ? new Date(+m[1], mo-1, da) : guessYear(mo, da);
     if(!best || score>best.score || (score===best.score && date<best.date)) best={date, score, word:m[0].trim()};
   }
   if(best) return {date:best.date, word:best.word};
+  // 「28日まで」のように月がないとき：今日から見て次に来るその日
+  const re2=/(?:(来月|翌月)の?|(?<![0-9月\/.]))(\d{1,2})日\s*(?:[（(][^）)]{1,4}[）)])?\s*の?\s*(?:午前|午後|正午|朝|夕方)?[0-9:時分半\s]*(?:頃|ごろ)?(?:まで|迄|締|〆|必着|期限|厳守)/g;
+  let b2=null;
+  while((m = re2.exec(t))){
+    const da=+m[2]; if(da<1||da>31) continue;
+    const range=t.slice(Math.max(0,m.index-24),m.index).match(/(\d{1,2})[月\/]\d{1,2}日?\s*(?:[（(][^）)]{1,4}[）)])?\s*(?:[〜~\-－–]|から)\s*$/);
+    let d=null;
+    if(range && +range[1]>=1 && +range[1]<=12) d=guessYear(+range[1], da);
+    else for(let k=m[1]?1:0; k<14; k++){
+      const c=new Date(today0().getFullYear(), today0().getMonth()+k, da);
+      if(c.getDate()===da && c>=today0()){ d=c; break; }
+    }
+    if(d && (!b2 || d<b2.date)) b2={date:d, word:m[0].trim()};
+  }
+  if(b2) return b2;
   if(/今週中|今週末まで/.test(t)){ const d=today0(); d.setDate(d.getDate()+((5-d.getDay()+7)%7)); return {date:d, word:"今週中"}; }
   return null;
 }
@@ -211,7 +226,9 @@ function classify(text){
   // 「ご報告まで」「ご連絡まで」は周知扱い
   const mu2 = mu.filter(w=>!(w.includes("報告") && t.includes(w+"まで")));
   let cat, why;
-  if(n.length && mu2.length<=1){ cat="none"; why=n; }
+  // 「返信不要」でも、締切つきの作業や「入力してください」があれば対応が必要
+  const act = mu2.some(w=>!w.includes("返信")) && (!!findDue(t) || /(回答|提出|入力|記入|報告|署名|押印|アップロード)[^。\n]{0,10}(ください|下さい|お願い|願います)/.test(t));
+  if(n.length && mu2.length<=1 && !act){ cat="none"; why=n; }
   else if(mu2.length){ cat="must"; why=mu2; }
   else if(i.length){ cat="info"; why=i; }
   else { cat="info"; why=[]; }
